@@ -160,3 +160,22 @@ join paths. The storage, SQL, index, B+tree, loader, config, and CLI
 suites pass before you start — they are the provided infrastructure's own
 regression net, and they must stay green. When all 1,161 checks pass, you
 are done.
+
+## Updating your repo
+
+Course fixes are pushed here as the term goes. Your work lives in
+`operators/IndexNestedLoopsJoin.cpp` and `operators/HashJoin.cpp` — files
+the course never changes — so updating is a pull and a rebuild:
+
+```sh
+git pull
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The pull merges cleanly beside uncommitted work — your stub edits stay
+exactly as they are, and the rebuild picks the fix up (`ctest` never
+recompiles anything, so build before you test). If a pull ever refuses
+because you modified a file an update also touches,
+`git stash && git pull && git stash pop` sets your edits aside, updates,
+and reapplies them.
