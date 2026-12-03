@@ -24,7 +24,21 @@ IndexNestedLoopsJoin::IndexNestedLoopsJoin(Operator& outer, heapfile::HeapFile& 
 // Honor the header's contract: assert (or refuse) an already-open join
 // and a closed inner file.
 void IndexNestedLoopsJoin::open() {
+    assert(!running_ && "IndexNestedLoopsJoin::open on already open join");
+    assert(inner_file_->is_open() && "IndexNestedLoopsJoin::open on a closed heap file");
+    outer_->open();
+    running_ = true;
+    try {
+        outer_row_ = outer_->next();
+        if (outer_row_) {
+            matches_ = probe_(*outer_row_);
+        }
+    } catch (...) {
+        close();
+        throw;
+    }
 }
+
 
 // IndexNestedLoopsJoin::next — the next matching pair as one combined
 // tuple: walk the current probe's row ids under the current outer tuple
@@ -48,8 +62,32 @@ void IndexNestedLoopsJoin::open() {
 // when predicate_ is null or accepts. When matches_ run dry, pull the
 // next outer tuple and probe again. Return nullopt once the outer side
 // is exhausted — and keep answering nullopt afterwards.
+    
 std::optional<tuple::Tuple> IndexNestedLoopsJoin::next() {
+    assert(running_ && "IndexNestedLoopsJoin::next before open");
+    while(outer_row_) {
+        while (position_ < matches_.size()) {
+           const tuple::Tuple inner_row = inner_file_->find(matches_[position_++]);
+           if (inner_predicate_ && !inner_predicate_(inner_row)) {
+               continue;
+           }
+           tuple::Tuple combined= *outer_row_;
+           for (std::size_t i = 0; i < inner_row.column_count(); ++i) {
+               combined.add_column(inner_row.column(i));
+           }
+           if (!predicate_ || predicate_(combined)) {
+               return combined;
+           }
+    }
+    outer_row_ = outer_->next();
+    matches_.clear();
+    position_ = 0;
+    if (outer_row_) {
+        matches_ = probe_(*outer_row_);
+    }
+}
     return std::nullopt;
+
 }
 
 // IndexNestedLoopsJoin::close — end the run: close the outer child and
@@ -58,6 +96,15 @@ std::optional<tuple::Tuple> IndexNestedLoopsJoin::next() {
 //
 // TODO(student): implement close per the header's contract.
 void IndexNestedLoopsJoin::close() {
+    if(!running_) {
+        return;
+    }
+    outer_row_.reset();
+    matches_.clear();
+    position_ = 0;
+    running_ = false;
+    outer_->close();
+    
 }
 
 }
